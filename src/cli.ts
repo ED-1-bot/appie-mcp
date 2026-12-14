@@ -1,24 +1,47 @@
-import { getTokensFilePath, loadTokens, loginCli, refreshTokens } from "./auth.js";
+import {
+  getCountryConfig,
+  getTokensFilePath,
+  loadTokens,
+  loginCli,
+  refreshTokens,
+  resolveCountry,
+} from "./auth.js";
 import { AhClient } from "./client.js";
 
+function readCountryFlag(args: string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.startsWith("--country=")) {
+      return arg.slice("--country=".length);
+    }
+    if (arg === "--country" && i + 1 < args.length) {
+      return args[i + 1];
+    }
+  }
+  return undefined;
+}
+
 export async function showStatus(client: AhClient): Promise<void> {
+  const cfg = getCountryConfig(client.country);
   let tokens = await loadTokens();
   if (!tokens && (process.env.APPIE_REFRESH_TOKEN || process.env.AH_REFRESH_TOKEN)) {
     try {
-      tokens = await refreshTokens();
+      tokens = await refreshTokens(undefined, { country: client.country });
     } catch (error: any) {
       console.error(`⚠️ Bootstrap from refresh token failed: ${error.message}`);
     }
   }
 
   console.log("=".repeat(60));
-  console.log("📋 ALBERT HEIJN (APPIE) MCP STATUS");
+  console.log(`📋 ALBERT HEIJN (APPIE) MCP STATUS [${cfg.country}]`);
   console.log("=".repeat(60));
-  console.log(`Token storage: ${getTokensFilePath()}`);
+  console.log(`Country:       ${cfg.country} (${cfg.apiBase})`);
+  console.log(`Token storage: ${getTokensFilePath(cfg.country)}`);
 
   if (!tokens) {
     console.log("⚠️ No user session found. Operating in anonymous / public search mode.");
-    console.log("\nRun 'npx appie-mcp login' to connect your personal Albert Heijn account.");
+    const countryHint = cfg.country === "BE" ? " --country be" : "";
+    console.log(`\nRun 'npx appie-mcp login${countryHint}' to connect your personal Albert Heijn account.`);
   } else {
     console.log(`Access Token:  ${tokens.access_token ? "✅ Present" : "❌ Missing"}`);
     console.log(`Refresh Token: ${tokens.refresh_token ? "✅ Active (Permanent)" : "❌ None"}`);
@@ -56,14 +79,19 @@ export async function runCliCommand(
   client: AhClient
 ): Promise<boolean> {
   const cmd = args[0]?.toLowerCase();
+  const countryFlag = readCountryFlag(args);
+  const country = countryFlag ? resolveCountry(countryFlag) : client.country;
+
   if (cmd === "login") {
     const manual = args.includes("--manual");
     const save = args.includes("--save");
-    await loginCli({ manual, save });
+    await loginCli({ manual, save, country });
     return true;
   }
   if (cmd === "status") {
-    await showStatus(client);
+    const statusClient =
+      country !== client.country ? new AhClient(undefined, undefined, country) : client;
+    await showStatus(statusClient);
     return true;
   }
   return false;

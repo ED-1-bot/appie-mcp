@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { AhCountry, resolveCountry } from "./country.js";
 import { TokensData } from "./types.js";
 
 /**
@@ -40,35 +41,41 @@ export const LEGACY_TOKENS_FILE_ENV_VAR = "AH_TOKENS_FILE";
 /**
  * Resolve the path for tokens.json following the XDG Base Directory standard.
  *
+ * For Belgium (`BE`), a separate `tokens-be.json` filename is used by default
+ * so Dutch and Belgian sessions can coexist without overwriting each other.
+ *
  * Priority:
  * 1. Explicit APPIE_TOKENS_FILE or AH_TOKENS_FILE environment variable override
- * 2. Mounted container data volume (/data/tokens.json) if present
- * 3. User config directory (~/.config/appie-mcp/tokens.json) if existing
- * 4. Project root tokens.json if existing (for backward compatibility)
- * 5. Current working directory tokens.json if existing
- * 6. Default for new sessions: ~/.config/appie-mcp/tokens.json (keeps project working tree clean)
+ * 2. Mounted container data volume (/data/<filename>) if present
+ * 3. User config directory (~/.config/appie-mcp/<filename>) if existing
+ * 4. Project root <filename> if existing (for backward compatibility)
+ * 5. Current working directory <filename> if existing
+ * 6. Default for new sessions: ~/.config/appie-mcp/<filename> (keeps project working tree clean)
  */
-export function getTokensFilePath(): string {
+export function getTokensFilePath(country?: AhCountry): string {
   const envPath = process.env.APPIE_TOKENS_FILE || process.env.AH_TOKENS_FILE;
   if (envPath) return path.resolve(envPath.replace(/^~/, os.homedir()));
 
+  const resolvedCountry = resolveCountry(country);
+  const fileName = resolvedCountry === "BE" ? "tokens-be.json" : "tokens.json";
+
   // 1. Container data directory if present
-  const containerData = "/data/tokens.json";
+  const containerData = `/data/${fileName}`;
   if (fs.existsSync(containerData)) return containerData;
 
-  // 2. Global user config (~/.config/appie-mcp/tokens.json) if it exists
-  const globalConfig = path.join(os.homedir(), ".config", "appie-mcp", "tokens.json");
+  // 2. Global user config (~/.config/appie-mcp/<fileName>) if it exists
+  const globalConfig = path.join(os.homedir(), ".config", "appie-mcp", fileName);
   if (fs.existsSync(globalConfig)) return globalConfig;
 
-  // 3. Project root tokens.json if it exists (for backward compatibility)
-  const projectFile = path.join(getProjectDir(), "tokens.json");
+  // 3. Project root <fileName> if it exists (for backward compatibility)
+  const projectFile = path.join(getProjectDir(), fileName);
   if (fs.existsSync(projectFile)) return projectFile;
 
-  // 4. Working directory tokens.json if it exists
-  const cwdFile = path.resolve(process.cwd(), "tokens.json");
+  // 4. Working directory <fileName> if it exists
+  const cwdFile = path.resolve(process.cwd(), fileName);
   if (fs.existsSync(cwdFile)) return cwdFile;
 
-  // Default: XDG standard ~/.config/appie-mcp/tokens.json
+  // Default: XDG standard ~/.config/appie-mcp/<fileName>
   return globalConfig;
 }
 
